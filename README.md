@@ -3,7 +3,7 @@
 > A Python program that reads security logs from Linux servers and web servers, finds attacks (password guessing, stolen accounts, SQL injection, hacking tools...) and shows the most dangerous ones first, as a coloured table in the terminal and as an HTML dashboard.
 
 **Course:** Advanced Computer Programming (EED 261 / EED 361), Future University in Egypt, Fall 2026
-**Team:** Yousef Waleed (20222220) · Ramez Mohamed (20222468) · Amgad ________ (________)
+**Team:** Yousef Waleed (20222220) · Ramez Mohamed (20222468) · Amgad Mohamed (20203616)
 
 ![Login activity](docs/images/logins_by_hour.png)
 

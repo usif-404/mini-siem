@@ -8,7 +8,7 @@ The course requires a **shared Git repository with commits from every team membe
 |---|---|---|
 | Yousef Waleed (team leader) | `models.py`, `parsers.py` | Report §1 Problem, §2 Design · Slides 1–5 (the story) |
 | Ramez Mohamed | `rules.py`, `engine.py`, `honeypot.py` | Report §3 Implementation · Slides 6–8 + **live demo** |
-| Amgad | `algorithms.py`, `reports.py`, `tests/test_siem.py` | Report §4 Testing, §5 Results · Slides 9–10 |
+| Amgad Mohamed | `algorithms.py`, `reports.py`, `tests/test_siem.py` | Report §4 Testing, §5 Results · Slides 9–10 |
 | Everyone | `main.py`, `README.md` | §6 Limitations, §7 Reflection · questions |
 
 ## Setting up the shared repository (once)
