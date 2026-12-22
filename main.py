@@ -11,7 +11,7 @@ from parsers import UnknownFormatError, WebLogParser
 from rules import create_rules
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))     # so "data/..." paths always work
-SAMPLE_FILES = ["data/auth.log", "data/access.log"]
+SAMPLE_FILES = ["data/access.log"]
 OUTPUT = "output"
 HONEYPOT_LOG = "data/live_access.log"
 
@@ -54,7 +54,7 @@ def option_load_file(engine):
 
 
 def option_load_samples(engine):
-    """Menu 2: load the two sample log files."""
+    """Menu 2: load the sample log file."""
     for path in SAMPLE_FILES:
         load(engine, path)
 
@@ -157,7 +157,7 @@ def option_benchmark(engine):
 # number: (text, function, needs logs loaded first?)
 MENU = {
     1: ("Load a log file", option_load_file, False),
-    2: ("Load the sample logs", option_load_samples, False),
+    2: ("Load the sample log", option_load_samples, False),
     3: ("Dashboard", option_dashboard, True),
     4: ("Show all alerts", option_show_alerts, True),
     5: ("Investigate an IP address", option_search_ip, True),

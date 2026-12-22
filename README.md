@@ -31,12 +31,12 @@
 Companies use a **SIEM** (Security Information and Event Management) system to watch the logs of all their machines and raise an alert when something looks like an attack. Mini SIEM is a small version of that idea, built only with what we learned in the course.
 
 ```
-  auth.log   ─┐                                        ┌─> coloured table in the terminal
-              ├─> parsers ─> LogEvent ─> rules ─> Alert ├─> HTML dashboard + CSV file
-  access.log ─┘                                        └─> charts (matplotlib)
+                                                     ┌─> coloured table in the terminal
+  access.log ─> parser ─> LogEvent ─> rules ─> Alert ─┼─> HTML dashboard + CSV file
+                                                     └─> charts (matplotlib)
 ```
 
-* Reads **2 log formats**: Linux `auth.log` (SSH logins) and web server access logs. It detects the format by itself.
+* Reads **web server access logs** (Apache / Nginx format): page visits **and** website login attempts. It checks the format by itself and refuses files it does not understand.
 * **5 detection rules**, with severity levels (MEDIUM, HIGH, CRITICAL). The most dangerous alerts are listed first.
 * **Investigate** one IP address or one user and see everything they did.
 * **HTML dashboard**, CSV file and charts.
@@ -59,7 +59,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-In the menu type **`2`** (load the sample logs), then **`4`** (show alerts), then **`9`** (open the HTML report).
+In the menu type **`2`** (load the sample logs), then **`4`** (show alerts), then **`8`** (open the HTML report).
 
 To run the tests:
 ```bash
@@ -75,7 +75,7 @@ python -m unittest discover -s tests -v
 ```
   ----- MENU -----  (546 events loaded)
    1. Load a log file
-   2. Load the sample logs
+   2. Load the sample log
    3. Dashboard
    4. Show all alerts
    5. Investigate an IP address
@@ -125,14 +125,14 @@ Nothing is simulated here: **real people try to brute-force a real login page**,
 
 ## 5. Sample data and the attacks hidden in it
 
-The files in `data/` cover one day (10 Dec 2026) of normal staff activity and normal website visitors, with 7 attacks mixed in. A few broken lines are included on purpose to show that the program skips them without crashing.
+The file `data/access.log` covers one day (10 Dec 2026) of normal staff activity and normal website visitors, with 7 attacks mixed in. A few broken lines are included on purpose to show that the program skips them without crashing.
 
 | # | File | Attacker IP | What happens | Alert we expect |
 |---|---|---|---|---|
-| 1 | auth.log | 185.220.101.47 | 60 password guesses on `root` in 4 minutes | Brute Force (CRITICAL) |
-| 2 | auth.log | 45.155.205.233 | tries 12 usernames (admin, test, oracle...) | User Enumeration |
-| 3 | auth.log | 103.75.190.12 | 8 failures on `dave`, then **success** | Account Compromise (CRITICAL) |
-| 4 | auth.log | 89.248.165.20 | only one quiet attempt | Threat Intel Match (blacklist) |
+| 1 | access.log (logins) | 185.220.101.47 | 60 password guesses on `root` in 4 minutes | Brute Force (CRITICAL) |
+| 2 | access.log (logins) | 45.155.205.233 | tries 12 usernames (admin, test, oracle...) | User Enumeration |
+| 3 | access.log (logins) | 103.75.190.12 | 8 failures on `dave`, then **success** | Account Compromise (CRITICAL) |
+| 4 | access.log (logins) | 89.248.165.20 | only one quiet attempt | Threat Intel Match (blacklist) |
 | 5 | access.log | 203.0.113.66 | `sqlmap` SQL injection | Web Attack |
 | 6 | access.log | 198.51.100.23 | `<script>` XSS attempts | Web Attack |
 | 7 | access.log | 192.0.2.77 | `gobuster` guesses 25 pages, then `../../etc/passwd` | Web Attack |
@@ -153,7 +153,7 @@ All the numbers can be changed at the top of `rules.py`.
 | Web Attack | HIGH | SQL injection, XSS, `../`, or a hacking tool name | dictionary of attack patterns |
 | Threat Intel Match | HIGH | the IP is in `data/blacklist.txt` (500 IPs) | **recursive binary search** |
 
-The three login rules work on SSH logins **and** on website logins (the honeypot), because both become the same `LogEvent`.
+The three login rules read the website login lines (`POST /login?user=...`): status `302` means the login worked, anything else means it failed. The live honeypot writes exactly the same lines.
 
 ---
 
@@ -164,7 +164,7 @@ The program has **8 files**, and each one has a single job:
 | File | Job | Main parts |
 |---|---|---|
 | `models.py` | the data | `LogEvent`, `Alert`, `ip_to_int()` |
-| `parsers.py` | read log files | `LogParser` → `SSHLogParser`, `WebLogParser` |
+| `parsers.py` | read log files | `LogParser` → `WebLogParser`, `choose_parser()` |
 | `rules.py` | find attacks | `DetectionRule` → 5 rule classes, `max_in_window()` |
 | `algorithms.py` | sorting and searching | `merge_sort()`, `binary_search()`, `run_benchmark()` |
 | `engine.py` | connect everything | `SIEMEngine`, `LiveMonitor` |
@@ -177,8 +177,7 @@ Plus `tests/test_siem.py` and `watch_log.py` (shows the raw honeypot log in a se
 ### Classes and inheritance
 ```
 LogParser                      (opens the file, skips broken lines)
- ├── SSHLogParser              each one writes its own parse_line()
- └── WebLogParser
+ └── WebLogParser              writes its own parse_line(); a new log format = a new class
 
 DetectionRule                  (every rule writes its own check())
  ├── BruteForceRule
@@ -190,7 +189,7 @@ DetectionRule                  (every rule writes its own check())
 `SIEMEngine.run_detection()` just calls `rule.check(events)` on every rule. It does not need to know which rule it is (**polymorphism**). Adding a new rule means writing one new class.
 
 ### Why these data structures?
-* **One `LogEvent` class for every format.** A rule is written once and works on SSH logins and website logins.
+* **One `LogEvent` class for every event.** Rules never read raw text, so a new log format only needs a new parser class.
 * **Dictionary `{ip: [events]}`** groups all events of each attacker in one pass.
 * **Set** counts the *different* usernames an IP tried.
 * **Sorted list + binary search** for the blacklist: it is checked for every IP, so O(log n) matters.
@@ -273,7 +272,6 @@ The exact times change a little from computer to computer.
 
 * **Live honeypot with automatic blocking**: classmates brute-force a real login page from their phones; the attacker is detected and blocked in real time
 * **HTML dashboard** report
-* **2 log formats**, detected automatically
 * **Threat-intelligence blacklist** checked with recursive binary search
 * **Algorithm benchmark** comparing our code with Python's `sorted()`
 
@@ -282,10 +280,10 @@ The exact times change a little from computer to computer.
 ## 13. Limitations and future work
 
 * Only IPv4 addresses (no IPv6).
-* `auth.log` has no year in its dates, so the current year is used.
+* Only one log format (web access logs). Future work: add parsers for SSH, firewall and DNS logs.
 * Rules only find attacks we described. Future work: learn what is normal for each user and flag anything unusual.
 * All events are kept in memory, so very big logs (millions of lines) would be slow.
-* Ideas: show the attacker's country (GeoIP), send an e-mail for CRITICAL alerts, support firewall logs.
+* Ideas: show the attacker's country (GeoIP), send an e-mail for CRITICAL alerts.
 
 ---
 

@@ -1,10 +1,9 @@
 """Parsers: read log files and turn every line into a LogEvent.
 
     LogParser            base class: reads the file, skips broken lines (inheritance)
-     |-- SSHLogParser    Linux auth.log (SSH logins)
      `-- WebLogParser    Apache / Nginx access log (also our honeypot)
 
-Each subclass only writes its own parse_line() (polymorphism).
+A subclass only writes its own parse_line(): a new log format is just a new class.
 """
 
 from datetime import datetime
@@ -49,57 +48,6 @@ class LogParser:
         """Read a file and parse all its lines. Returns (events, errors)."""
         with open(path, "r", encoding="utf-8", errors="replace") as file:
             return self.parse_lines(file.readlines())
-
-
-# (start of the sshd message, event type, position of the username, description)
-SSH_PATTERNS = [
-    ("Failed password for invalid user", models.LOGIN_FAILED, 5, "failed login (unknown user)"),
-    ("Failed password for", models.LOGIN_FAILED, 3, "failed login"),
-    ("Accepted", models.LOGIN_SUCCESS, 3, "successful login"),
-    ("Invalid user", models.INVALID_USER, 2, "unknown username"),
-]
-
-
-class SSHLogParser(LogParser):
-    """Linux auth.log, for example:
-    Dec 10 03:14:07 web01 sshd[811]: Failed password for root from 1.2.3.4 port 52314 ssh2
-    """
-
-    name = "ssh"
-
-    def __init__(self, year=None):
-        """auth.log dates have no year, so we choose one here."""
-        self.year = year or datetime.now().year     # auth.log dates have no year
-
-    def parse_line(self, line):
-        """Turn one auth.log line into a LogEvent (or None)."""
-        words = line.split()                        # also handles "Dec  1" (two spaces)
-        if len(words) < 6:
-            raise LogParseError("line too short")
-        date_text = " ".join(words[:3])             # "Dec 10 03:14:07"
-        try:
-            timestamp = datetime.strptime(f"{self.year} {date_text}", "%Y %b %d %H:%M:%S")
-        except ValueError:
-            raise LogParseError(f"bad date '{date_text}'")
-        if not words[4].startswith("sshd"):         # other programs are ignored
-            return None
-        message = words[5:]
-        text = " ".join(message)
-        for start, event_type, user_position, description in SSH_PATTERNS:
-            if text.startswith(start):
-                return LogEvent(timestamp, self.name, event_type, ip=ip_after_from(message),
-                                user=message[user_position], message=description)
-        return None
-
-
-def ip_after_from(words):
-    """Return the word after "from" (the attacker's IP)."""
-    if "from" not in words or words.index("from") + 1 >= len(words):
-        raise LogParseError("no IP address found")
-    ip = words[words.index("from") + 1]
-    if not is_valid_ip(ip):
-        raise LogParseError("invalid IP address")
-    return ip
 
 
 def decode_url(url):
@@ -148,13 +96,11 @@ class WebLogParser(LogParser):
 
 
 def choose_parser(path):
-    """Look at the first 10 lines of a file and return the right parser."""
+    """Look at the first 10 lines of a file and return the parser for it."""
     with open(path, "r", encoding="utf-8", errors="replace") as file:
         lines = [line for line in file.readlines()[:10] if line.strip()]
     if not lines:
         raise UnknownFormatError(f"{path} is empty")
-    if any("sshd[" in line for line in lines):
-        return SSHLogParser()
     if any(is_valid_ip(line.split()[0]) and '"' in line for line in lines):
         return WebLogParser()
     raise UnknownFormatError(f"cannot recognise the format of {path}")

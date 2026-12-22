@@ -24,8 +24,8 @@ from algorithms import (StepCounter, binary_search, linear_search,     # noqa: E
 from engine import LiveMonitor, SIEMEngine                             # noqa: E402
 from honeypot import block_ip, start_honeypot                          # noqa: E402
 from models import Alert, LogEvent, ip_to_int, is_valid_ip             # noqa: E402
-from parsers import (LogParseError, SSHLogParser, UnknownFormatError,  # noqa: E402
-                     WebLogParser, choose_parser, decode_url)
+from parsers import (LogParseError, UnknownFormatError, WebLogParser,  # noqa: E402
+                     choose_parser, decode_url)
 from rules import (AccountCompromiseRule, BlacklistRule, BruteForceRule,  # noqa: E402
                    UserEnumerationRule, WebAttackRule, create_rules, max_in_window)
 
@@ -127,51 +127,52 @@ class TestAlgorithms(unittest.TestCase):
             run_benchmark(sizes=(10, -5))
 
 
+def web_line(ip="1.2.3.4", time="10/Dec/2026:03:14:07", request="GET / HTTP/1.1", status=200):
+    """Make one access-log line."""
+    return f'{ip} - - [{time} +0000] "{request}" {status} 512 "-" "Mozilla/5.0"'
+
+
 class TestParsers(unittest.TestCase):
-    """Reading the three log formats."""
+    """Reading web server access logs."""
 
     def setUp(self):
-        """Create an SSH parser with a fixed year."""
-        self.ssh = SSHLogParser(year=2026)
+        """Create a web parser."""
+        self.web = WebLogParser()
 
-    def test_ssh_failed_login(self):
-        """A failed login line becomes a LOGIN_FAILED event."""
-        e = self.ssh.parse_line("Dec 10 03:14:07 web01 sshd[811]: Failed password for root "
-                                "from 1.2.3.4 port 5 ssh2")
+    def test_web_failed_login(self):
+        """A login answered with 401 becomes a LOGIN_FAILED event."""
+        e = self.web.parse_line(web_line(request="POST /login?user=root HTTP/1.1", status=401))
         self.assertEqual(e.event_type, models.LOGIN_FAILED)
         self.assertEqual((e.user, e.ip), ("root", "1.2.3.4"))
         self.assertEqual(e.timestamp, datetime(2026, 12, 10, 3, 14, 7))
 
-    def test_ssh_invalid_user_and_success(self):
-        """Unknown-user failures, successful logins and 'Dec  1' (two spaces)."""
-        e = self.ssh.parse_line("Dec 10 03:14:07 web01 sshd[811]: Failed password for invalid "
-                                "user admin from 1.2.3.4 port 5 ssh2")
-        self.assertEqual(e.user, "admin")
-        e = self.ssh.parse_line("Dec  1 08:01:22 web01 sshd[902]: Accepted publickey for alice "
-                                "from 10.0.0.5 port 1 ssh2")
-        self.assertEqual(e.event_type, models.LOGIN_SUCCESS)
-        self.assertEqual(e.timestamp.day, 1)
+    def test_web_successful_login_and_empty_user(self):
+        """302 means the login worked; an empty username is shown as (empty)."""
+        e = self.web.parse_line(web_line(request="POST /login?user=alice HTTP/1.1", status=302))
+        self.assertEqual((e.event_type, e.user), (models.LOGIN_SUCCESS, "alice"))
+        e = self.web.parse_line(web_line(request="POST /login?user= HTTP/1.1", status=401))
+        self.assertEqual(e.user, "(empty)")
 
-    def test_ssh_broken_lines(self):
+    def test_web_broken_lines(self):
         """Broken lines raise LogParseError."""
         for line in ["garbage",
-                     "Dec 99 25:61:00 web01 sshd[1]: Failed password for root from 1.2.3.4 port 1",
-                     "Dec 10 03:14:07 web01 sshd[1]: Failed password for root from 999.1.1.1 port 1",
-                     "Dec 10 03:14:07 web01 sshd[1]: Failed password for root"]:
+                     web_line(time="99/Dec/2026:25:61:00"),
+                     web_line(ip="999.1.1.1"),
+                     '1.2.3.4 - - [10/Dec/2026:03:14:07 +0000] "GET / HTTP/1.1" OK 512']:
             with self.subTest(line=line):
                 with self.assertRaises(LogParseError):
-                    self.ssh.parse_line(line)
+                    self.web.parse_line(line)
 
     def test_broken_lines_do_not_stop_parsing(self):
         """One good line, one broken line, blank lines -> 1 event and 1 error."""
-        lines = ["Dec 10 03:14:07 web01 sshd[1]: Failed password for root from 1.2.3.4 port 1 ssh2",
-                 "broken line here", "", "   "]
-        events, errors = self.ssh.parse_lines(lines)
+        events, errors = self.web.parse_lines([web_line(), "broken line here", "", "   "])
         self.assertEqual((len(events), len(errors)), (1, 1))
 
-    def test_other_programs_ignored(self):
-        """Lines from programs we do not watch are ignored."""
-        self.assertIsNone(self.ssh.parse_line("Dec 10 08:05:00 web01 CRON[77]: session opened"))
+    def test_normal_request(self):
+        """A normal page visit becomes a WEB_REQUEST event."""
+        e = self.web.parse_line(web_line(request="GET /contact HTTP/1.1"))
+        self.assertEqual(e.event_type, models.WEB_REQUEST)
+        self.assertEqual(e.message, "GET /contact -> 200")
 
     def test_web_line(self):
         """A web line is read and %27 is decoded to '."""
@@ -218,10 +219,9 @@ class TestFiles(unittest.TestCase):
                 choose_parser(self.make_file("x.log", text))
 
     def test_broken_first_line(self):
-        """A broken first line does not hide that the file is an auth.log."""
-        path = self.make_file("auth.log", "%%% broken %%%\nDec 10 03:14:07 web01 sshd[1]: "
-                                          "Failed password for root from 1.2.3.4 port 1 ssh2\n")
-        self.assertIsInstance(choose_parser(path), SSHLogParser)
+        """A broken first line does not hide that the file is a web log."""
+        path = self.make_file("access.log", "%%% broken %%%\n" + web_line() + "\n")
+        self.assertIsInstance(choose_parser(path), WebLogParser)
 
     def test_csv_export(self):
         """save_csv writes the alerts to a file (and creates the folder)."""
@@ -268,8 +268,8 @@ class TestRules(unittest.TestCase):
     def test_user_enumeration(self):
         """5 different usernames -> alert; the same username 9 times -> no."""
         rule = UserEnumerationRule()
-        different = [event(models.INVALID_USER, user=f"user{i}", seconds=i) for i in range(5)]
-        same = [event(models.INVALID_USER, user="admin", seconds=i) for i in range(9)]
+        different = [event(models.LOGIN_FAILED, user=f"user{i}", seconds=i) for i in range(5)]
+        same = [event(models.LOGIN_FAILED, user="admin", seconds=i) for i in range(9)]
         self.assertEqual(len(rule.check(different)), 1)
         self.assertEqual(rule.check(same), [])
 
@@ -314,10 +314,9 @@ class TestSampleData(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        """Load the three sample files once."""
+        """Load the sample log once."""
         rules, warnings = create_rules(os.path.join(PROJECT_FOLDER, "data", "blacklist.txt"))
         cls.engine = SIEMEngine(rules)
-        cls.engine.load_file(os.path.join(PROJECT_FOLDER, "data", "auth.log"), SSHLogParser(2026))
         cls.engine.load_file(os.path.join(PROJECT_FOLDER, "data", "access.log"))
         cls.alerts = cls.engine.run_detection()
 
@@ -428,18 +427,18 @@ class TestLiveMonitor(unittest.TestCase):
         """3 lines, then 3 more and a half-written one -> 1 alert, no repeats."""
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "live.log")
-            line = ("Dec 10 03:14:{:02d} web01 sshd[1]: Failed password for root "
-                    "from 1.2.3.4 port 1 ssh2\n")
+            line = web_line(time="10/Dec/2026:03:14:{:02d}", request="POST /login?user=root HTTP/1.1",
+                            status=401) + "\n"
             with open(path, "w", encoding="utf-8") as file:
                 for second in range(3):
                     file.write(line.format(second))
-            monitor = LiveMonitor(SIEMEngine([BruteForceRule()]), path, SSHLogParser(2026))
+            monitor = LiveMonitor(SIEMEngine([BruteForceRule()]), path, WebLogParser())
             self.assertEqual(monitor.check_new_lines(monitor.read_new_lines()), [])
 
             with open(path, "a", encoding="utf-8") as file:
                 for second in range(3, 6):
                     file.write(line.format(second))
-                file.write("Dec 10 03:15:00 web01 sshd[1]: half writ")     # no newline yet
+                file.write('1.2.3.4 - - [10/Dec/2026:03:15:00 +0000] "POST /lo')     # no newline yet
             new_lines = monitor.read_new_lines()
             self.assertEqual(len(new_lines), 3)
             self.assertEqual(len(monitor.check_new_lines(new_lines)), 1)

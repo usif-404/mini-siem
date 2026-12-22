@@ -129,7 +129,7 @@ class UserEnumerationRule(DetectionRule):
     def check(self, events):
         """Use a set to count the different usernames of every IP."""
         alerts = []
-        for ip, ip_events in group_by_ip(events, [models.LOGIN_FAILED, models.INVALID_USER]).items():
+        for ip, ip_events in group_by_ip(events, [models.LOGIN_FAILED]).items():
             usernames = {event.user for event in ip_events if event.user}     # a set: no repeats
             if len(usernames) >= self.users:
                 alerts.append(Alert(self.name, self.severity, ip,

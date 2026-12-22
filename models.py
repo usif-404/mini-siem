@@ -3,9 +3,8 @@
 # Event types as constants: a typo becomes an error instead of a silent bug.
 LOGIN_FAILED = "LOGIN_FAILED"
 LOGIN_SUCCESS = "LOGIN_SUCCESS"
-INVALID_USER = "INVALID_USER"
 WEB_REQUEST = "WEB_REQUEST"
-EVENT_TYPES = [LOGIN_FAILED, LOGIN_SUCCESS, INVALID_USER, WEB_REQUEST]
+EVENT_TYPES = [LOGIN_FAILED, LOGIN_SUCCESS, WEB_REQUEST]
 
 # Severity name -> number (bigger = more dangerous).
 SEVERITY_LEVELS = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
@@ -20,7 +19,7 @@ class LogEvent:
         if event_type not in EVENT_TYPES:
             raise ValueError("Unknown event type: " + str(event_type))
         self.timestamp = timestamp
-        self.source = source            # "ssh" or "web"
+        self.source = source            # which log it came from, e.g. "web"
         self.event_type = event_type
         self.ip = ip
         self.user = user

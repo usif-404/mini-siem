@@ -45,7 +45,7 @@ git push
 ## Suggested order of commits
 
 1. `models.py` (Yousef)
-2. `SSHLogParser` + its tests (Yousef)
+2. `LogParser` + its tests (Yousef)
 3. `merge_sort`, `binary_search` + tests (Amgad)
 4. `BruteForceRule`, `AccountCompromiseRule` (Ramez)
 5. `WebLogParser` (Yousef)

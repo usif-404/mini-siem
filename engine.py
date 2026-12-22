@@ -46,7 +46,7 @@ class SIEMEngine:
         """The n IPs with the most failed login attempts."""
         counts = {}
         for event in self.events:
-            if event.event_type in (models.LOGIN_FAILED, models.INVALID_USER) and event.ip:
+            if event.event_type == models.LOGIN_FAILED and event.ip:
                 counts[event.ip] = counts.get(event.ip, 0) + 1
         return top_n(counts, n)
 
